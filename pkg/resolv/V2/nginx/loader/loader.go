@@ -150,6 +150,10 @@ func (l *loader) loadFromConfigPosition(configAbsPath string) (parser.Context, e
 
 	parseContextEnd := func() bool {
 		if matchIndexes := RegContextEnd.FindIndex(configData[index:]); matchIndexes != nil { //nolint:nestif
+			if configDeep <= 0 {
+				parseErr = parseErrLine(configAbsPath, &configData, index)
+				return true
+			}
 			index += matchIndexes[len(matchIndexes)-1]
 			if lowerContext, ok := checkContext(parsers); ok {
 				parsers = append(parsers[:0], parsers[1:]...)
@@ -171,6 +175,42 @@ func (l *loader) loadFromConfigPosition(configAbsPath string) (parser.Context, e
 		}
 
 		return false
+	}
+
+	parseLuaBlock := func(indention parser_indention.Indention) bool {
+		subMatch := RegLuaBlockHead.FindSubmatchIndex(configData[index:])
+		if subMatch == nil {
+			return false
+		}
+		key := string(configData[index+subMatch[2] : index+subMatch[3]])
+		var arg string
+		if subMatch[4] >= 0 && subMatch[5] >= 0 {
+			arg = strings.TrimSpace(string(configData[index+subMatch[4] : index+subMatch[5]]))
+		}
+		openBracePos := index + subMatch[1] - 1
+		closeBracePos, ok := findMatchingLuaBrace(configData, openBracePos)
+		if !ok {
+			parseErr = parseErrLine(configAbsPath, &configData, index)
+			return true
+		}
+		blockVal := string(configData[openBracePos : closeBracePos+1])
+		if arg != "" {
+			blockVal = arg + " " + blockVal
+		}
+		p := parser.NewKey(key, blockVal, indention)
+		if ctx, ok := checkContext(parsers); ok {
+			parseErr = ctx.Insert(p, ctx.Len())
+			if parseErr != nil {
+				return false
+			}
+		} else {
+			parseErr = config.Insert(p, config.Len())
+			if parseErr != nil {
+				return false
+			}
+		}
+		index = closeBracePos + 1
+		return true
 	}
 
 	parseComment := func(indention parser_indention.Indention) bool {
@@ -281,6 +321,7 @@ func (l *loader) loadFromConfigPosition(configAbsPath string) (parser.Context, e
 			parseContext(RegTypesHead, indention),
 			parseComment(indention),
 			parseContextEnd(),
+			parseLuaBlock(indention),
 			parseKeyOrInclude(RegKeyValue, indention),
 			parseKeyOrInclude(RegKey, indention):
 			if parseErr != nil {
@@ -376,4 +417,84 @@ func parseErrLine(path string, configData *[]byte, index int) error {
 	}
 
 	return code.WithCode(code.ErrParseFailed, "parse failed at line %d of %s", line, path)
+}
+
+func matchLuaLongBracket(data []byte, pos int) (eqCount int, endOpen int, ok bool) {
+	if pos >= len(data) || data[pos] != '[' {
+		return 0, 0, false
+	}
+	j := pos + 1
+	for j < len(data) && data[j] == '=' {
+		j++
+	}
+	if j < len(data) && data[j] == '[' {
+		return j - pos - 1, j + 1, true
+	}
+	return 0, 0, false
+}
+
+func skipLuaLongBracket(data []byte, pos, eqCount int) int {
+	for pos < len(data) {
+		if data[pos] == ']' {
+			j := pos + 1
+			for k := 0; k < eqCount && j < len(data) && data[j] == '='; k++ {
+				j++
+			}
+			if j-pos-1 == eqCount && j < len(data) && data[j] == ']' {
+				return j + 1
+			}
+		}
+		pos++
+	}
+	return len(data)
+}
+
+func findMatchingLuaBrace(data []byte, openPos int) (int, bool) {
+	depth := 0
+	for i := openPos; i < len(data); {
+		b := data[i]
+		if b == '-' && i+1 < len(data) && data[i+1] == '-' {
+			if eq, endOpen, ok := matchLuaLongBracket(data, i+2); ok {
+				i = skipLuaLongBracket(data, endOpen, eq)
+				continue
+			}
+			i += 2
+			for i < len(data) && data[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if b == '[' {
+			if eq, endOpen, ok := matchLuaLongBracket(data, i); ok {
+				i = skipLuaLongBracket(data, endOpen, eq)
+				continue
+			}
+		}
+		if b == '"' || b == '\'' {
+			quote := b
+			i++
+			for i < len(data) {
+				if data[i] == '\\' {
+					i += 2
+					continue
+				}
+				if data[i] == quote {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if b == '{' {
+			depth++
+		} else if b == '}' {
+			depth--
+			if depth == 0 {
+				return i, true
+			}
+		}
+		i++
+	}
+	return -1, false
 }
