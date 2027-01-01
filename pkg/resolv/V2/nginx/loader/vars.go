@@ -19,6 +19,7 @@ var (
 	RegMapHead         = regexp.MustCompile(`^\s*map\s*([^;]*?)\s*{`)
 	RegLimitExceptHead = regexp.MustCompile(`^\s*limit_except\s*([^;]*?)\s*{`)
 	RegTypesHead       = regexp.MustCompile(`^\s*types\s*{`)
+	RegLuaBlockHead    = regexp.MustCompile(`^\s*([a-zA-Z_][a-zA-Z0-9_]*_by_lua_block)(?:[ \t]+([^{}\n]*?))?\s*\{`)
 	RegContextEnd      = regexp.MustCompile(`^\s*}`)
 	RegCommentHead     = regexp.MustCompile(`^(\s*)#+[ \r\t\f]*(.*?)\n`)
 	RegKeyValue        = regexp.MustCompile(S)

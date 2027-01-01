@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"strings"
+
 	"github.com/ClessLi/bifrost/pkg/resolv/V2/nginx/dumper"
 	"github.com/ClessLi/bifrost/pkg/resolv/V2/nginx/parser_indention"
 	"github.com/ClessLi/bifrost/pkg/resolv/V2/nginx/parser_position"
@@ -58,6 +60,9 @@ func (k *Key) Match(words KeyWords) bool {
 }
 
 func (k Key) string() string {
+	if strings.HasSuffix(k.Name, "_by_lua_block") && strings.HasSuffix(strings.TrimSpace(k.Value), "}") {
+		return k.Name + " " + k.Value + "\n"
+	}
 	return k.Name + " " + k.Value + ";\n"
 }
 
